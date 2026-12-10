@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OverlayJS Dev Loader</title>
+<script src="https://cdn.jsdelivr.net/npm/ace-builds@latest/src-min/ace.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Segoe UI',Arial,sans-serif;background:#1e1e1e;color:#d4d4d4;height:100vh;display:flex;flex-direction:column;font-size:12px}
+  header{padding:6px 10px;background:#252526;border-bottom:1px solid #3e3e42;display:flex;gap:6px;align-items:center;flex-shrink:0}
+  header h1{font-size:13px;color:#569cd6;font-weight:600;margin-right:auto}
+  button{background:#0e639c;color:#fff;border:none;padding:4px 10px;border-radius:3px;cursor:pointer;font-size:11px;font-family:inherit}
+  button:hover{background:#1177bb}
+  button.g{background:#1e7e34}button.g:hover{background:#28a745}
+  button.r{background:#a1260d}button.r:hover{background:#c9300f}
+  button.s{padding:2px 6px;font-size:10px}
+  .status{font-size:10px;color:#4ec9b0;margin-left:6px;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis}
+  .pane{flex:1;display:flex;flex-direction:column;min-height:0;border-bottom:1px solid #3e3e42}
+  .pane:last-child{border-bottom:none}
+  .pane-head{display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:#2d2d2d;border-bottom:1px solid #3e3e42;flex-shrink:0;gap:4px}
+  .pane-head span{font-size:11px;color:#9cdcfe;font-weight:600}
+  .pane-head .grp{display:flex;gap:4px;align-items:center}
+  .editor{flex:1;min-height:0;position:relative}
+  .replace-wrap{display:none;flex-direction:column;border-top:1px solid #3e3e42;flex-shrink:0;max-height:180px}
+  .replace-wrap.on{display:flex}
+  .replace-wrap textarea{flex:1;background:#1a1a1a;color:#ce9178;border:none;padding:6px 8px;font-family:Consolas,'Courier New',monospace;font-size:11px;resize:none;outline:none;line-height:1.4}
+  .replace-head{display:flex;justify-content:space-between;align-items:center;padding:2px 8px;background:#1f1f1f;font-size:10px;color:#888;flex-shrink:0}
+  .find-res{font-size:10px;color:#888;padding:2px 8px;flex-shrink:0;max-height:80px;overflow:auto;background:#1a1a1a}
+  .find-res b{color:#4ec9b0;cursor:pointer}.find-res b:hover{text-decoration:underline}
+  .find-res .miss{color:#a1260d}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:100001;display:none;align-items:center;justify-content:center}
+  .modal-bg.on{display:flex}
+  .modal{background:#252526;border:1px solid #3e3e42;border-radius:6px;max-width:80vw;max-height:80vh;display:flex;flex-direction:column;min-width:400px}
+  .modal-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;border-bottom:1px solid #3e3e42}
+  .modal-head span{font-size:12px;color:#9cdcfe;font-weight:600}
+  .modal-body{flex:1;overflow:auto;padding:8px 12px;font-family:Consolas,monospace;font-size:11px;line-height:1.6}
+  .modal-body .grp-title{color:#dcdcaa;margin:6px 0 2px}
+  .modal-body .item{padding:1px 0;color:#ce9178}
+  .modal-body .item.new{color:#4ec9b0}
+  .overlay-glass{position:fixed;inset:0;z-index:100000;background:rgba(20,20,30,.35);backdrop-filter:blur(3px) saturate(.8);-webkit-backdrop-filter:blur(3px) saturate(.8);display:none;align-items:flex-start;justify-content:flex-end;padding:12px;pointer-events:auto}
+  .overlay-glass.on{display:flex}
+  .overlay-glass button{background:#a1260d;color:#fff;border:none;padding:6px 12px;border-radius:4px;cursor:pointer;font-size:12px;font-family:inherit;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.overlay-glass {
+  position: fixed; inset: 0;
+  z-index: 500;
+  background: rgba(20,20,30,.35);
+  backdrop-filter: blur(3px) saturate(.8);
+  -webkit-backdrop-filter: blur(3px) saturate(.8);
+  display: none;
+  pointer-events: auto;
+}
+.overlay-glass.on { display: block; }
+.overlay-stop-btn {
+  position: fixed;
+  top: 12px; right: 12px;
+  z-index: 100001;
+  background: #a1260d; color: #fff;
+  border: none; padding: 6px 12px; border-radius: 4px;
+  cursor: pointer; font-size: 12px; font-family: inherit;
+  box-shadow: 0 2px 8px rgba(0,0,0,.5);
+  display: none;
+}
+.overlay-stop-btn.on { display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🧩 OverlayJS Dev Loader</h1>
+  <button class="g" onclick="runConsole()">▶ Run</button>
+  <button onclick="reloadAll()">↻ Reload All</button>
+  <button class="r" onclick="clearAll()">🗑 Clear</button>
+  <span class="status" id="status">ready</span>
+</header>
+
+<div class="pane">
+  <div class="pane-head">
+    <span>overlayjs.css</span>
+    <div class="grp">
+      <button class="s" onclick="toggleReplace('css')">Replace ▾</button>
+      <button class="s" onclick="previewCss()">Preview</button>
+      <button class="s" onclick="beautify('css')">Beautify</button>
+      <button class="s" onclick="validate('css')">Validate</button>
+      <button class="g" onclick="save('css')">💾 Update</button>
+    </div>
+  </div>
+  <div class="editor" id="css-editor"></div>
+  <div class="replace-wrap" id="css-replace-wrap">
+    <div class="replace-head"><span>patch CSS (replace/add rules)</span><button class="s" onclick="doReplaceCss()">⟳ Replace</button></div>
+    <textarea id="css-replace" spellcheck="false" placeholder=".ojs-window{...}"></textarea>
+  </div>
+</div>
+
+<div class="pane">
+  <div class="pane-head">
+    <span>overlayjs.js</span>
+    <div class="grp">
+      <button class="s" onclick="toggleReplace('js')">Find ▾</button>
+      <button class="s" onclick="beautify('js')">Beautify</button>
+      <button class="s" onclick="validate('js')">Validate</button>
+      <button class="g" onclick="save('js')">💾 Update</button>
+    </div>
+  </div>
+  <div class="editor" id="js-editor"></div>
+  <div class="replace-wrap" id="js-replace-wrap">
+    <div class="replace-head"><span>signatures to find in main JS</span><button class="s" onclick="doFindJs()">🔍 Find</button></div>
+    <textarea id="js-replace" spellcheck="false" placeholder="function init() {...}&#10;Name.prototype.method = function() {...}"></textarea>
+    <div class="find-res" id="find-res"></div>
+  </div>
+</div>
+
+<div class="pane" style="flex:.7">
+  <div class="pane-head">
+    <span>console code</span>
+    <div class="grp">
+      <button class="s" onclick="beautify('console')">Beautify</button>
+      <button class="s" onclick="validate('console')">Validate</button>
+      <button class="g" onclick="save('code')">💾 Update</button>
+    </div>
+  </div>
+  <div class="editor" id="console-editor"></div>
+</div>
+
+<div class="modal-bg" id="modal-bg">
+  <div class="modal">
+    <div class="modal-head"><span id="modal-title">Preview</span><button class="s" onclick="closeModal()">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<div class="overlay-glass" id="overlay-glass"></div>
+<button class="overlay-stop-btn" id="overlay-stop-btn" onclick="stopOverlay()">✕ Stop overlay (Esc)</button>
+
+<script>
+const KEYS={css:'overlayjs.css',js:'overlayjs.js',code:'overlayjs.console'};
+const statusEl=document.getElementById('status');
+let editors={};
+function setStatus(t){statusEl.textContent=t;setTimeout(()=>{if(statusEl.textContent===t)statusEl.textContent='ready'},2500)}
+
+function initAce(id, val, mode, key) {
+  const e = ace.edit(id);
+  e.setTheme('ace/theme/monokai');
+  e.session.setMode('ace/mode/' + mode);
+  e.session.setUseWorker(true);
+  e.session.setFoldStyle('markbegin');
+  e.session.setValue(val || '');
+  e.setOptions({ fontSize: '11px', showPrintMargin: false, tabSize: 2, useSoftTabs: true });
+  editors[key] = e;
+  return e;
+}
+
+function toggleReplace(k){const w=document.getElementById(k+'-replace-wrap');w.classList.toggle('on');if(w.classList.contains('on'))document.getElementById(k+'-replace').focus()}
+
+function injectCSS(css){let s=document.getElementById('ojs-injected-css');if(!s){s=document.createElement('style');s.id='ojs-injected-css';document.head.appendChild(s)}s.textContent=css||''}
+function injectJS(js){let s=document.getElementById('ojs-injected-js');if(s)s.remove();if(!js)return;s=document.createElement('script');s.id='ojs-injected-js';s.textContent=js;document.body.appendChild(s)}
+
+function save(which){
+  let val;
+  if(which==='css')val=editors.css.getValue();
+  else if(which==='js')val=editors.js.getValue();
+  else val=editors.console.getValue();
+  localStorage.setItem(KEYS[which],val);
+  if(which==='css'){injectCSS(val);setStatus('css updated')}
+  else if(which==='js'){cleanupOverlay();injectJS(val);setStatus('js injected')}
+  else setStatus('code saved');
+}
+
+// ---- CSS ----
+function splitCssRules(src){
+  const out=[];let depth=0,start=0,i=0,inStr=null,esc=false;
+  for(;i<src.length;i++){
+    const c=src[i];
+    if(esc){esc=false;continue}
+    if(c==='\\'){esc=true;continue}
+    if(inStr){if(c===inStr)inStr=null;continue}
+    if(c==='"'||c==="'"){inStr=c;continue}
+    if(c==='/'&&src[i+1]==='*'){const e=src.indexOf('*/',i+2);i=e<0?src.length:e+1;continue}
+    if(c==='{')depth++;
+    else if(c==='}'){depth--;if(depth===0){out.push({start,end:i+1,raw:src.slice(start,i+1)});start=i+1;while(start<src.length&&/\s/.test(src[start]))start++;i=start-1}}
+  }
+  if(start<src.length&&src.slice(start).trim())out.push({start,end:src.length,raw:src.slice(start)});
+  return out;
+}
+function ruleKey(raw){const b=raw.indexOf('{');if(b<0)return null;return raw.slice(0,b).trim().replace(/\s+/g,' ')}
+function ruleBody(raw){const b=raw.indexOf('{');return b<0?'':raw.slice(b+1,raw.lastIndexOf('}')).trim()}
+function planCssMerge(base,patch){
+  const baseRules=splitCssRules(base).map(r=>({key:ruleKey(r.raw),raw:r.raw,body:ruleBody(r.raw)}));
+  const map=new Map();baseRules.forEach(r=>{if(r.key)map.set(r.key,r)});
+  const patchRules=splitCssRules(patch).map(r=>({key:ruleKey(r.raw),raw:r.raw,body:ruleBody(r.raw)}));
+  const replaced=[],added=[];
+  patchRules.forEach(pr=>{
+    if(!pr.key)return;
+    if(map.has(pr.key)){
+      const br=map.get(pr.key);
+      let newRaw;
+      if(pr.key===':root'){
+        const vars={};br.body.split(';').forEach(x=>{const m=x.match(/^\s*(--[\w-]+)\s*:\s*(.+)$/);if(m)vars[m[1]]=m[2].trim()});
+        pr.body.split(';').forEach(x=>{const m=x.match(/^\s*(--[\w-]+)\s*:\s*(.+)$/);if(m)vars[m[1]]=m[2].trim()});
+        newRaw=pr.key+'{'+Object.keys(vars).map(k=>k+':'+vars[k]).join(';')+'}';
+      }else newRaw=pr.key+'{'+pr.body+'}';
+      map.set(pr.key,{key:pr.key,raw:newRaw,body:ruleBody(newRaw)});
+      replaced.push(pr.key);
+    }else{map.set(pr.key,pr);added.push(pr.key)}
+  });
+  const result=Array.from(map.values()).map(r=>r.raw).join('\n');
+  return{result,replaced,added};
+}
+function previewCss(){
+  const patch=document.getElementById('css-replace').value;
+  if(!patch.trim()){setStatus('patch empty');return}
+  const m=planCssMerge(editors.css.getValue(),patch);
+  const body=document.getElementById('modal-body');
+  let html='<div class="grp-title">Replaced ('+m.replaced.length+')</div>';
+  m.replaced.forEach(k=>html+='<div class="item">'+escapeHtml(k)+'</div>');
+  html+='<div class="grp-title">Added ('+m.added.length+')</div>';
+  m.added.forEach(k=>html+='<div class="item new">'+escapeHtml(k)+'</div>');
+  body.innerHTML=html;
+  document.getElementById('modal-title').textContent='CSS Preview';
+  document.getElementById('modal-bg').classList.add('on');
+}
+function doReplaceCss(){
+  const patch=document.getElementById('css-replace').value;
+  if(!patch.trim()){setStatus('patch empty');return}
+  const m=planCssMerge(editors.css.getValue(),patch);
+  editors.css.setValue(m.result);
+  localStorage.setItem(KEYS.css,m.result);
+  injectCSS(m.result);
+  setStatus('css replaced '+m.replaced.length+' added '+m.added.length);
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+
+// ---- JS find ----
+function parseJsSignatures(src){
+  const out=[];
+  let m;
+  const re=/(?:^|\n)\s*(?:function\s+(\w+)|var\s+(\w+)\s*=\s*function|(\w+)\.prototype\.(\w+)\s*=\s*function)/g;
+  while((m=re.exec(src))){
+    if(m[1])out.push({key:'function:'+m[1],name:m[1],idx:m.index});
+    else if(m[2])out.push({key:'function:'+m[2],name:m[2],idx:m.index});
+    else if(m[3]&&m[4])out.push({key:'method:'+m[3]+'.'+m[4],name:m[3]+'.'+m[4],idx:m.index});
+  }
+  const re2=/(?:^|\n)\s*var\s+(\w+)\s*=\s*\{/g;
+  while((m=re2.exec(src))) out.push({key:'object:'+m[1],name:m[1],idx:m.index});
+  return out;
+}
+function doFindJs(){
+  const patch=document.getElementById('js-replace').value;
+  if(!patch.trim()){setStatus('patch empty');return}
+  const base=editors.js.getValue();
+  const baseSigs=parseJsSignatures(base);
+  const byKey=new Map();baseSigs.forEach(s=>byKey.set(s.key,s));
+  const patchSigs=parseJsSignatures(patch);
+  const res=document.getElementById('find-res');
+  if(!patchSigs.length){res.innerHTML='<span class="miss">no signatures found in patch</span>';return}
+  let html='';
+  patchSigs.forEach(ps=>{
+    const b=byKey.get(ps.key);
+    if(b){
+      const line=base.slice(0,b.idx).split('\n').length;
+      html+='<div><b data-line="'+line+'">'+ps.key+'</b> → line '+line+'</div>';
+    }else html+='<div class="miss">'+ps.key+' → not found</div>';
+  });
+  res.innerHTML=html;
+  res.querySelectorAll('b[data-line]').forEach(el=>{
+    el.onclick=function(){const l=parseInt(this.dataset.line,10);editors.js.gotoLine(l,0,true);editors.js.focus()};
+  });
+  setStatus('find done');
+}
+
+// ---- validation ----
+function checkBalance(src){
+  let depth=0,line=1,quote=null,esc=false,comment=null,blockOpen=0;
+  for(let i=0;i<src.length;i++){
+    const c=src[i],n=src[i+1];
+    if(c==='\n')line++;
+    if(comment==='line'){if(c==='\n')comment=null;continue}
+    if(comment==='block'){if(c==='*'&&n==='/'){comment=null;i++}continue}
+    if(esc){esc=false;continue}
+    if(c==='\\'){esc=true;continue}
+    if(quote){if(c===quote)quote=null;continue}
+    if(c==='"'||c==="'"){quote=c;continue}
+    if(c==='/'&&n==='/'){comment='line';i++;continue}
+    if(c==='/'&&n==='*'){comment='block';i++;continue}
+    if(c==='{'||c==='['||c==='(')depth++;
+    if(c==='}'||c===']'||c===')'){depth--;if(depth<0)return{ok:false,msg:'extra closing '+c+' at line '+line}}
+  }
+  if(quote)return{ok:false,msg:'unclosed '+quote+' at line '+line};
+  if(depth!==0)return{ok:false,msg:'unbalanced braces (depth '+depth+') at end'};
+  return{ok:true,msg:'all balanced'};
+}
+function validate(which){
+  const src=which==='css'?editors.css.getValue():which==='js'?editors.js.getValue():editors.console.getValue();
+  const r=checkBalance(src);
+  setStatus(which.toUpperCase()+': '+(r.ok?'✔ '+r.msg:'✘ '+r.msg));
+}
+
+// ---- beautify (simple) ----
+function beautify(which){
+  const ed=which==='css'?editors.css:which==='js'?editors.js:editors.console;
+  const src=ed.getValue();
+  const out=simpleBeautify(src);
+  ed.setValue(out);
+  setStatus('beautified '+which);
+}
+function simpleBeautify(src){
+  const lines=[];let cur='',indent=0,quote=null,esc=false,lineComment=false,blockComment=false;
+  const pad=()=>'  '.repeat(Math.max(0,indent));
+  const flush=()=>{const t=cur.trim();if(t)lines.push(pad()+t);cur=''};
+  for(let i=0;i<src.length;i++){
+    const c=src[i],n=src[i+1];
+    if(lineComment){cur+=c;if(c==='\n'){lineComment=false;flush()}continue}
+    if(blockComment){cur+=c;if(c==='*'&&n==='/'){cur+=n;i++;blockComment=false;flush()}continue}
+    if(esc){cur+=c;esc=false;continue}
+    if(c==='\\'){cur+=c;esc=true;continue}
+    if(quote){cur+=c;if(c===quote)quote=null;continue}
+    if(c==='"'||c==="'"){quote=c;cur+=c;continue}
+    if(c==='/'&&n==='/'){cur+=c+n;i++;lineComment=true;continue}
+    if(c==='/'&&n==='*'){cur+=c+n;i++;blockComment=true;continue}
+    if(c==='{'){cur+=c;flush();indent++;continue}
+    if(c==='}'){flush();indent=Math.max(0,indent-1);lines.push(pad()+'}');continue}
+    if(c===';'){cur+=c;flush();continue}
+    if(c==='\n'){flush();continue}
+    cur+=c;
+  }
+  flush();
+  return lines.join('\n');
+}
+
+// ---- modal ----
+function closeModal(){document.getElementById('modal-bg').classList.remove('on')}
+
+// ---- console / overlay ----
+function runConsole() {
+  const code = editors.console.getValue();
+  document.getElementById('overlay-glass').classList.add('on');
+  document.getElementById('overlay-stop-btn').classList.add('on');
+  try {
+    const s = document.createElement('script');
+    s.textContent = code;
+    document.body.appendChild(s);
+    s.remove();
+    setStatus('console executed');
+  } catch (e) {
+    console.error(e);
+    setStatus('error: ' + e.message);
+    stopOverlay();
+  }
+}
+function stopOverlay() {
+  document.getElementById('overlay-glass').classList.remove('on');
+  document.getElementById('overlay-stop-btn').classList.remove('on');
+  setStatus('overlay stopped');
+}
+function stopOverlay(){document.getElementById('overlay-glass').classList.remove('on');setStatus('overlay stopped')}
+
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape') {
+    const ov = document.getElementById('overlay-glass');
+    if (ov.classList.contains('on')) stopOverlay();
+  }
+});
+function reloadAll(){cleanupOverlay();injectCSS(localStorage.getItem(KEYS.css)||'');injectJS(localStorage.getItem(KEYS.js)||'');setTimeout(()=>runConsole(),300);setStatus('reloaded')}
+function clearAll(){if(!confirm('Clear localStorage and reload?'))return;Object.values(KEYS).forEach(k=>localStorage.removeItem(k));location.reload()}
+function cleanupOverlay(){try{document.querySelectorAll('.ojs-root').forEach(el=>{if(el._ojsRoot&&el._ojsRoot.destroy)el._ojsRoot.destroy();else el.remove()});if(window.OverlayJS&&window.OverlayJS.getRoots)window.OverlayJS.getRoots().forEach(r=>{try{r.destroy()}catch(e){}})}catch(e){}try{delete window.OverlayJS}catch(e){window.OverlayJS=undefined}try{delete window.overlayjs}catch(e){window.overlayjs=undefined}}
+
+(function boot(){
+  const css=localStorage.getItem(KEYS.css)||'';
+  const js=localStorage.getItem(KEYS.js)||'';
+  const code=localStorage.getItem(KEYS.code)||'';
+	initAce('css-editor', css, 'css', 'css');
+	initAce('js-editor', js, 'javascript', 'js');
+	initAce('console-editor', code, 'javascript', 'console');
+  injectCSS(css);
+  injectJS(js);
+  setStatus('loaded');
+})();
+</script>
+</body>
+</html>
