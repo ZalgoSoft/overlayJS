@@ -50,15 +50,20 @@ While pre-configured for **OverlayJS** (`overlayjs.css`, `overlayjs.js`, and `.o
 
 ---
 
+## Screenshots
+
+  ![1](v1/ov0.png)
+  ![2](v1/ov1.png)
+    
+
 ## 🛠️ Adapting for Your Own Scriptlet Framework
 
 Because the entire IDE lives in a single HTML file, customizing it for another scriptlet or library takes only a few edits[cite: 1]:
 
 1. **Change Storage Keys:** Update the `KEYS` object to avoid `localStorage` collisions across projects[cite: 1]:
-   ```javascript
+```javascript
    const KEYS = { css: 'myscriptlet.css', js: 'myscriptlet.js', code: 'myscriptlet.console' };
-
-```
+``` 
 
 2. **Customize Teardown Logic:** Modify `cleanupOverlay()` to match your framework's DOM root selectors and global namespace:
 
@@ -68,7 +73,6 @@ function cleanupOverlay() {
   document.querySelectorAll('.my-widget-root').forEach(el => el.remove());
   delete window.MyScriptlet;
 }
-
 ```
 
 
