@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OverlayJS 2.0.0 — demo</title>
+<link rel="stylesheet" href="overlayjs.css">
+<style>
+  body { background: #111; color: #ccc; font-family: 'Segoe UI', Arial, sans-serif; margin: 0; min-height: 100vh; }
+  .demo-info { position: fixed; top: 12px; left: 12px; background: rgba(30,30,30,.92); border: 1px solid #3e3e42; border-radius: 8px; padding: 12px 16px; font-size: 12px; max-width: 380px; z-index: 1; line-height: 1.5; }
+  .demo-info h3 { margin: 0 0 8px; color: #4ec9b0; font-size: 14px; }
+  .demo-info code { background: #1e1e1e; padding: 1px 5px; border-radius: 3px; color: #ce9178; font-size: 11px; }
+  .demo-info ul { margin: 6px 0 0; padding-left: 18px; }
+  .demo-info li { margin: 3px 0; }
+  .demo-tests { margin-top: 8px; font-family: monospace; font-size: 11px; }
+  .demo-tests .ok { color: #4ec9b0; }
+  .demo-tests .fail { color: #f48771; }
+</style>
+</head>
+<body>
+<div class="demo-info"><h3>OverlayJS 2.0.0</h3>
+  <p>Bus inspector (<b>⇄</b>), settings (<b>⚙</b>), system bar. Self-tests below.</p>
+  <ul>
+    <li><code>subs&gt;0</code> filter in bus inspector</li>
+    <li>Tabs: movable with window</li>
+    <li><code>messagebox:register</code> — declarative reactions</li>
+    <li>Logger console mirror (Settings → logger)</li>
+    <li><code>focusable</code> / <code>alwaysOnTop</code> per window</li>
+  </ul>
+  <div class="demo-tests" id="demo-tests">Running self-tests…</div>
+</div>
+<script src="overlayjs.js"></script>
+<script>
+(function () {
+  var host = document.getElementById('ojs-host');
+  if (!host) {
+    host = document.createElement('div');
+    host.id = 'ojs-host';
+    host.className = 'ojs-root';
+    document.body.appendChild(host);
+  }
+  if (host._ojsRoot) { try { host._ojsRoot.destroy(); } catch (e) {} }
+
+  var app = OverlayJS.init(host, {
+    systemBar: { position: 'bottom-right' },
+    settings: { enabled: true },
+    toasts: { position: 'top-right', max: 3 },
+    logger: { enabled: true, level: 'info' },
+    busInspector: { onlySubscribed: false }
+  });
+  host._ojsRoot = app;
+
+  app.registerWindowType('player', {
+    extend: 'video',
+    defaults: {
+      title: 'Player',
+      width: 720, height: 440,
+      scalable: false, restartable: true,
+      autoplay: true, muted: true,
+      contentLayout: 'flex-column',
+      onRestart: function (win) { win.root.bus.emit('player:reopen', { id: win.id }); }
+    },
+    init: function (win, cfg) {
+      var bar = document.createElement('div');
+      bar.className = 'ojs-player__bar';
+
+      var input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'ojs-player__input';
+      input.placeholder = 'https://... (mp4 / m3u8 / flv / ts)';
+      input.value = cfg.url || '';
+      input.setAttribute('aria-label', 'Video URL');
+
+      var openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'ojs-mb__btn ojs-mb__btn--primary';
+      openBtn.textContent = 'Open';
+      openBtn.title = 'Open URL';
+
+      bar.appendChild(input);
+      bar.appendChild(openBtn);
+      win.contentEl.insertBefore(bar, win.contentEl.firstChild);
+
+      function open() {
+        var url = (input.value || '').trim();
+        if (!url) { win.root.toasts.show({ text: 'URL is empty', type: 'warn' }); return; }
+        if (!isValidUrl(url)) { win.root.toasts.show({ text: 'Invalid URL', type: 'error' }); return; }
+        win.setUrl(url);
+      }
+
+      openBtn.addEventListener('click', function (e) { e.stopPropagation(); open(); });
+      input.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); open(); } });
+      input.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+
+      win.on('player:open', function (p) {
+        if (!p || p.id !== win.id) return;
+        if (p.url) input.value = p.url;
+      });
+      win.on('player:play', function (p) {
+        if (!p || p.id !== win.id) return;
+        if (p.url) input.value = p.url;
+      });
+      win.on('player:reopen', function (p) {
+        if (!p || p.id !== win.id) return;
+        open();
+      });
+      win.on('video:error', function (p) {
+        if (!p || p.id !== win.id) return;
+        win.root.toasts.show({ text: 'Video error: ' + (p.error || 'unknown'), type: 'error' });
+      });
+    }
+  });
+
+  function isValidUrl(u) {
+    try {
+      var parsed = new URL(u);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (e) { return false; }
+  }
+
+  app.registerWindowType('audio', {
+    extend: 'window',
+    defaults: { title: 'Audio', width: 360, height: 220, scalable: true, restartable: true , autoplay: false },
+    init: function (win, cfg) {
+      var audio = document.createElement('audio');
+      audio.className = 'ojs-window__video';
+      audio.controls = true;
+      audio.autoplay = !!cfg.autoplay;
+      audio.src = cfg.url || '';
+      win.contentEl.appendChild(audio);
+      win._audio = audio;
+      if (cfg.autoplay) {
+        var p = audio.play();
+        if (p && p.catch) p.catch(function () {});
+      }
+    },
+    destroy: function (win) {
+      if (win._audio) { try { win._audio.pause(); win._audio.removeAttribute('src'); } catch (e) {} }
+    },
+    messageBoxTemplates: {
+      mbConfirmPlayAudio: function (win, payload) {
+        return {
+          title: 'Play audio',
+          text: 'Start playback of "' + (win.config.title || win.id) + '"?',
+          icon: 'question', buttons: 'yes-no', defaultButton: 'yes',
+          lock: 'parent', target: win, filter: 'blur(3px) grayscale(0.2)',
+          alwaysOnTop: true,
+          onResult: function (res) {
+            win.root.bus.emit(res.ok ? 'audio:play' : 'audio:playDeclined', { id: win.id });
+          }
+        };
+      }
+    },
+    messageBoxHooks: [
+      { event: 'audio:playRequest', name: 'id', value: '$self', callbackFunctionName: 'mbConfirmPlayAudio', mode: 'gate' }
+    ]
+  });
+
+  var w1 = app.windowManager.create('window', {
+    title: 'Hello OverlayJS 2.0',
+    html: '<div style=\' padding:16px;\'>' +
+          '<h3 style=\' margin:0 0 8px;color:#4ec9b0;\'>Arbitrary content</h3>' +
+          '<p>Drag by header, wheel to zoom (dead-zone on right), corner to resize. Touch + pen supported.</p>' +
+          '<p><button id=\'mb-demo\' class=\'ojs-mb__btn ojs-mb__btn--primary\'>Show MessageBox</button></p>' +
+          '</div>',
+    width: 460, height: 260, focusable: true, alwaysOnTop: false
+  });
+
+  app.windowManager.create('window', {
+    title: 'Tabs demo',
+    width: 480, height: 300, x: 520, y: 40,
+    tabs: {
+      active: 'a',
+      tabs: [
+        { id: 'a', label: 'Tab A', content: '<div style=\' padding:12px;\'><h3 style=\' margin:0 0 8px;color:#4ec9b0;\'>Tab A</h3><p>HTML content in a tab pane.</p><button class=\'ojs-window__btn" data-notify=\'tab-a\'>Notify</button></div>' },
+        { id: 'b', label: 'Tab B', content: '<div style=\' padding:12px;\'><h3 style=\' margin:0 0 8px;color:#4ec9b0;\'>Tab B</h3><p>Tabs bar scrolls if many.</p></div>' },
+        { id: 'c', label: 'Logger', content: '<div style=\' padding:12px;color:#9a9a9a;\'>Toggle console logger in Settings → logger.</div>' }
+      ]
+    }
+  });
+
+  var tabsHost = document.createElement('div');
+  tabsHost.style.cssText = 'position:fixed;top:400px;left:80px;width:420px;height:200px;z-index:99990';
+  document.body.appendChild(tabsHost);
+  app.createTabs(tabsHost, {
+    tabs: [
+      { id: 'x', label: 'X', content: '<p style=\'padding:8px\'>Standalone tabs container</p>' },
+      { id: 'y', label: 'Y', content: '<p style=\'padding:8px\'>Can be placed anywhere</p>' }
+    ],
+    active: 'x'
+  });
+
+  app.registerHeaderButton({
+    id: 'hello', label: '👋', title: 'Say hi', order: 5,
+    visible: function () { return true; },
+    onClick: function (w) { app.toasts.show({ text: 'Hi from ' + w.id, type: 'success' }); }
+  });
+
+  app.registerSystemButton({
+    id: 'hello', label: '🎉', title: 'Demo', order: 60,
+    onClick: function () { app.toasts.show({ text: 'Custom system button!', type: 'success' }); }
+  });
+
+  app.registerSystemButton({
+    id: 'addAudio', label: '🎵', title: 'Add audio player', order: 28,
+    onClick: function () {
+      var w = app.windowManager.create('audio', { title: 'Track ' + Date.now(), url: 'track.mp3', autoplay: true });
+      app.toasts.show({ text: 'Audio window ' + w.id + ' created', type: 'info' });
+      setTimeout(function () { app.bus.emit('audio:playRequest', { id: w.id }); }, 800);
+    }
+  });
+  app.registerSystemButton({
+    id: 'addPlayer', label: '▶', title: 'Add player', order: 27,
+    onClick: function () {
+      var w = app.windowManager.create('player', {
+        title: 'Player ' + Date.now(),
+        url: window.location.origin,
+        autoplay: true,
+        muted: true
+      });
+      app.toasts.show({ text: 'Player ' + w.id + ' created', type: 'info' });
+    }
+  });
+  app.registerSystemButton({
+    id: 'addTop', label: '⬆', title: 'Add always-on-top window', order: 29,
+    onClick: function () {
+      app.windowManager.create('window', {
+        title: 'Always on top',
+        html: '<div style=\' padding:14px;color:#4ec9b0;\'>alwaysOnTop — stays above focused others.</div>',
+        width: 320, height: 160, alwaysOnTop: true, focusable: true
+      });
+    }
+  });
+
+  app.registerSystemButton(
+{ id: 'toggleLogger', label: '⌨', title: 'Toggle console logger', order: 35,
+  onClick: (root) => {
+    const next = !root.logger.enabled;
+    root.setSetting('logger', 'enabled', next, 'systembar');
+    root.toasts.show({ text: 'Logger ' + (next ? 'on' : 'off'), type: 'info' });
+  }
+});
+
+  app.registerSystemButton({
+    id: 'importLayout', label: '⤒', title: 'Import layout (demo)', order: 31,
+    onClick: function () {
+      var json = JSON.stringify({ windows: [{ type: 'window', title: 'Imported', x: 200, y: 200, width: 320, height: 200 }] });
+      app.importLayout(json);
+      app.toasts.show({ text: 'Imported 1 window', type: 'success' });
+    }
+  });
+
+  app.registerSetting({ scope: 'demo', key: 'flag', type: 'boolean', default: true, label: 'Demo flag' });
+
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'mb-demo') {
+      app.messageBox.ask({
+        title: 'MessageBox demo',
+        text: 'Locks parent with blur, returns a Promise. Record id is traced via messagebox:closed.',
+        icon: 'question', buttons: 'yes-no', defaultButton: 'yes',
+        lock: 'parent', filter: 'blur(4px) grayscale(0.3)', alwaysOnTop: true, reason: 'demo'
+      }).then(function (res) {
+        app.toasts.show({ text: 'MessageBox: ' + (res.ok ? 'yes' : 'no'), type: res.ok ? 'success' : 'info' });
+      });
+    } else if (t.getAttribute && t.getAttribute('data-notify') === 'tab-a') {
+      app.toasts.show({ text: 'Tab A clicked', type: 'info' });
+    }
+  });
+
+  app.bus.emit('messagebox:register', {
+    event: 'window:scaled', name: 'id', value: w1 ? w1.id : null,
+    callbackFunctionName: 'mbConfirmScale', mode: 'after'
+  });
+  app.messageBox.defineTemplate('mbConfirmScale', function (win, payload) {
+    return {
+      title: 'Scaled',
+      text: 'Scale = ' + (payload && payload.scale ? payload.scale.toFixed(3) : '?'),
+      icon: 'info', buttons: 'ok', lock: 'none', alwaysOnTop: true
+    };
+  });
+
+  function renderTests(results) {
+    results.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : 0; });
+    var box = document.getElementById('demo-tests');
+    if (!box) return;
+    box.innerHTML = '';
+    results.forEach(function (r) {
+      var line = document.createElement('div');
+      line.className = r.ok ? 'ok' : 'fail';
+      line.textContent = (r.ok ? '✓ ' : '✗ ') + r.name + (r.error ? ' — ' + r.error : '');
+      box.appendChild(line);
+    });
+  }
+
+  function runSelfTests() {
+    var results = [];
+    function check(name, fn) {
+      try {
+        var v = fn();
+        if (v && typeof v.then === 'function') {
+          return v.then(function (ok) { results.push({ name: name, ok: !!ok }); });
+        }
+        results.push({ name: name, ok: !!v });
+        return Promise.resolve();
+      } catch (e) {
+        results.push({ name: name, ok: false, error: String(e && e.message || e) });
+        return Promise.resolve();
+      }
+    }
+
+    var events = [];
+    var unsub = app.bus.onAny(function (p, ev) {
+      if (ev === 'window:creating' || ev === 'window:created' || ev === 'window:ready') events.push(ev);
+    }, null, { silent: true });
+    var w = app.windowManager.create('window', { title: 'self-test', width: 120, height: 80 });
+
+    var p0 = check('window:creating → created → ready', function () {
+      var events = [];
+      return new Promise(function (resolve) {
+        var un = app.bus.onAny(function (p, ev) {
+          if (ev === 'window:creating' || ev === 'window:created' || ev === 'window:ready') {
+            events.push({ ev: ev, id: p && p.id });
+          }
+          if (ev === 'window:ready') {
+            un();
+            var ids = events.filter(e => e.ev !== 'window:creating').map(e => e.id);
+            var targetId = ids[0];
+            var seq = events.filter(e => e.ev === 'window:creating' || e.id === targetId || e.ev === 'window:ready').map(e => e.ev);
+            var ci = seq.indexOf('window:creating');
+            var c = seq.indexOf('window:created');
+            var r = seq.indexOf('window:ready');
+            resolve(ci >= 0 && c >= 0 && r >= 0 && ci < c && c < r);
+          }
+        }, null, { silent: true });
+        var wSelf = app.windowManager.create('window', { title: 'self-test', width: 120, height: 80 });
+        if (!wSelf) { un(); resolve(false); return; }
+      });
+    });
+
+    var pDom1 = check('window is in DOM', function () {
+      return !!w && (document.body.contains(w.el) || app.el.contains(w.el));
+    });
+
+    var pDom2 = check('window has size', function () {
+      return !!w && w.el.offsetWidth > 0 && w.el.offsetHeight > 0;
+    });
+
+    var pDom3 = check('window has close button', function () {
+      return !!w && !!w._closeBtn && w.controls.contains(w._closeBtn);
+    });
+
+    var pDom4 = check('close button is rightmost', function () {
+      if (!w || !w._closeBtn) return false;
+      var children = Array.from(w.controls.children);
+      return children[children.length - 1] === w._closeBtn;
+    });
+
+    unsub();
+    if (w) w.destroy({ reason: 'api' });
+
+    var p1 = check('messagebox:* rejected without allowMessageBoxEvents', function () {
+      var before = app.registry.messageBoxList.list().length;
+      app.bus.emit('messagebox:register', { event: 'messagebox:opened', mode: 'after' });
+      return app.registry.messageBoxList.list().length === before;
+    });
+
+    var p2 = check('extend inherits messageBoxHooks', function () {
+      var parent = app.registry.windowTypes.get('window');
+      var child = app.registry.windowTypes.get('video');
+      if (!parent || !child) return false;
+      return (child.messageBoxHooks || []).length >= (parent.messageBoxHooks || []).length;
+    });
+
+    var p3 = check('close() returns Promise<bool>', function () {
+      var w2 = app.windowManager.create('window', {
+        title: 'async-close', width: 100, height: 80,
+        onClose: function () { return new Promise(function (res) { setTimeout(function () { res(true); }, 20); }); }
+      });
+      if (!w2) return false;
+      var p = w2.close({ reason: 'api' });
+      if (p && typeof p.then === 'function') {
+        p.then(function () { if (!w2._destroyed) w2.destroy({ reason: 'api' }); });
+      }
+      return p && typeof p.then === 'function';
+    });
+
+    var p4 = check('tab:changed is the only activation event', function () {
+      var fired = [];
+      var un = app.bus.onAny(function (p, ev) {
+        if (ev.indexOf('tab:changed') === 0 || ev.indexOf('tab:change:') === 0) fired.push(ev);
+      }, null, { silent: true });
+      var host = document.createElement('div');
+      var tabs = app.createTabs(host, { tabs: [{ id: 't1', label: 'T1', content: 'a' }, { id: 't2', label: 'T2', content: 'b' }] });
+      fired = [];
+      tabs.activate('t2');
+      tabs.destroy();
+      un();
+      return fired.filter(function (e) { return e === 'tab:changed'; }).length === 1 &&
+             fired.filter(function (e) { return e.indexOf('tab:change:') === 0; }).length === 0;
+    });
+
+    var p5 = check('bus.stats().orphans is a number', function () {
+      return typeof app.bus.stats().orphans === 'number';
+    });
+
+    var p6 = check('window:resized throttled by rAF', function () {
+      var w3 = app.windowManager.create('window', { title: 'throttle', width: 100, height: 80 });
+      if (!w3) return false;
+      var count = 0;
+      var un = app.bus.on('window:resized', function () { count++; }, null, { silent: true });
+      for (var i = 0; i < 20; i++) w3.el.style.width = (100 + i) + 'px';
+      return new Promise(function (resolve) {
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            un();
+            w3.destroy({ reason: 'api' });
+            resolve(count <= 3);
+          });
+        });
+      });
+    });
+
+    var p7 = check('Logger.sink receives events', function () {
+      var got = null;
+      var un = app.logger.sink(function (ev) { got = ev; });
+      app.bus.emit('logger:show', { text: 'sink-test', level: 'info' });
+      un();
+      return got === 'logger:show';
+    });
+
+    var p8 = check('EventBus.once fires once', function () {
+      var n = 0;
+      app.bus.once('test:once', function () { n++; });
+      app.bus.emit('test:once');
+      app.bus.emit('test:once');
+      return n === 1;
+    });
+
+    var p9 = check('EventBus.offAll removes all', function () {
+      var n = 0;
+      app.bus.on('test:offAll', function () { n++; });
+      app.bus.offAll('test:offAll');
+      app.bus.emit('test:offAll');
+      return n === 0;
+    });
+
+    return Promise.all([p0, pDom1, pDom2, pDom3, pDom4, p1, p2, p3, p4, p5, p6, p7, p8, p9])
+      .then(function () { return results; });
+  }
+
+  runSelfTests().then(renderTests);
+
+  app.bus.emit('logger:show', { text: 'OverlayJS 2.0 ready', level: 'info' });
+})();
+</script>
+</body>
+</html>
